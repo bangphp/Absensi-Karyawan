@@ -352,6 +352,7 @@
       <div class="bar" style="margin-top:10px"><i style="width:${sc.jatah ? (sc.sisa / sc.jatah) * 100 : 0}%"></i></div>`;
     const list = iz.list.filter((z) => filterIzin === 'Semua' || z.status === filterIzin);
     if (!list.length) { l.innerHTML = `<div class="card">${A.kosong('file-text', filterIzin === 'Semua' ? 'Belum ada pengajuan' : 'Tidak ada pengajuan ' + filterIzin.toLowerCase(), 'Ajukan izin, sakit, atau cuti dari tombol di atas.')}</div>`; return; }
+    const adaTemplate = ((A.boot && A.boot.templateSurat) || []).length > 0;
     l.innerHTML = list.map((z) => `
       <article class="card izin-card" data-id="${esc(z.id)}">
         <div class="row-between"><div class="row" style="gap:8px"><b class="t-h3">${esc(z.jenis)}</b>${z.statusBukti === 'Bukti belum lengkap' ? A.pill('Bukti belum lengkap') : ''}</div>${A.pill(z.status)}</div>
@@ -359,8 +360,9 @@
         <p class="alasan">${esc(z.alasan)}</p>
         ${z.lampiran ? `<a class="attach" href="${esc(z.lampiran)}" target="_blank" rel="noopener">${ic('paperclip', 'ic-sm')}Lihat lampiran</a>` : ''}
         ${z.catatan ? `<div class="catatan"><b>Catatan ${esc(z.diprosesOleh || 'Atasan')}:</b> ${esc(z.catatan)}</div>` : ''}
-        ${z.status === 'Menunggu' || (['Belum', 'Bukti belum lengkap'].includes(z.statusBukti) && z.status !== 'Ditolak' && z.status !== 'Dibatalkan') ? `<div class="row" style="justify-content:flex-end;gap:8px">
-          ${['Belum', 'Bukti belum lengkap'].includes(z.statusBukti) ? `<button class="btn btn-secondary btn-sm" data-a="bukti">${ic('upload-cloud', 'ic-sm')}Unggah surat</button>` : ''}
+        ${z.status !== 'Dibatalkan' ? `<div class="row wrap" style="justify-content:flex-end;gap:8px">
+          ${['Belum', 'Bukti belum lengkap'].includes(z.statusBukti) && z.status !== 'Ditolak' ? `<button class="btn btn-secondary btn-sm" data-a="bukti">${ic('upload-cloud', 'ic-sm')}Unggah bukti</button>` : ''}
+          ${adaTemplate ? `<button class="btn btn-secondary btn-sm" data-a="surat">${ic('printer', 'ic-sm')}Surat</button>` : ''}
           ${z.status === 'Menunggu' ? '<button class="btn btn-outline-danger btn-sm" data-a="batal">Batalkan</button>' : ''}</div>` : ''}
       </article>`).join('');
   }
@@ -369,6 +371,7 @@
     const b = e.target.closest('[data-a]'); if (!b) return;
     const id = b.closest('[data-id]').dataset.id;
     const z = A.boot.izin.list.find((x) => x.id === id);
+    if (b.dataset.a === 'surat') return A.surat.buka(z, dataSaya(z));
     if (b.dataset.a === 'batal') {
       const ok = await A.confirm({ title: 'Batalkan pengajuan?', message: `${esc(z.jenis)} ${A.rentang(z.mulai, z.selesai)} akan dibatalkan.`, ok: 'Batalkan', danger: true });
       if (!ok) return;
@@ -390,6 +393,16 @@
       };
       inp.click();
     }
+  }
+
+  /** Lengkapi data surat dari profil sendiri (untuk pengajuan milik pengguna). */
+  function dataSaya(z) {
+    const me = A.me || {}, at = (A.boot && A.boot.atasan) || {};
+    return {
+      nama: z.nama || me.nama, jabatan: z.jabatan || me.jabatan, idKaryawan: z.idKaryawan || me.id,
+      atasan: z.atasan || at.nama || '', atasanJabatan: z.atasanJabatan || at.jabatan || '',
+      cuti: z.cuti || (z.jenis === 'Cuti' ? A.boot.izin.sisaCuti : null)
+    };
   }
 
   async function siapkanLampiran(file) {
@@ -423,9 +436,11 @@
   function renderFormIzin(main, params) {
     const today = A.today();
     const st = { jenis: params.jenis || 'Sakit', lampiran: null };
+    const adaTpl = ((A.boot && A.boot.templateSurat) || []).length > 0;
     main.innerHTML = `
       <div class="mobile-head"><a class="btn-icon" href="#/izin" aria-label="Kembali">${ic('chevron-left')}</a><h1>Ajukan Izin</h1></div>
-      <form class="card card-pad-lg stack-lg" id="f-izin" novalidate style="max-width:640px">
+      <div class="izin-layout">
+      <form class="card card-pad-lg stack-lg" id="f-izin" novalidate>
         <div class="field"><span class="field-label">Jenis Izin</span>
           <div class="seg" role="group" aria-label="Jenis izin">${['Sakit', 'Izin', 'Cuti', 'Izin Jam'].map((j) => `<button type="button" data-j="${j}" aria-pressed="${j === st.jenis}">${j}</button>`).join('')}</div></div>
         <div class="alert alert-info" id="fi-info">${ic('info')}<span></span></div>
@@ -445,7 +460,13 @@
         <div class="alert alert-danger" id="fi-err" hidden></div>
         <div class="row" style="justify-content:flex-end;gap:12px">
           <a class="btn btn-secondary" href="#/izin">Batal</a><button class="btn btn-primary" id="fi-kirim" type="submit">Kirim Pengajuan</button></div>
-      </form>`;
+      </form>
+      ${adaTpl ? `<details class="card surat-live" id="fi-surat" ${window.matchMedia('(min-width: 1100px)').matches ? 'open' : ''}>
+        <summary class="row-between"><span class="row" style="gap:8px">${ic('file-text', 'ic-sm')}<b>Pratinjau surat</b></span><small class="muted">berubah otomatis saat Anda mengisi</small></summary>
+        <div class="stack" style="margin-top:12px">${A.surat.bingkaiHtml('')}
+          <button type="button" class="btn btn-secondary btn-sm" id="fi-cetak" style="align-self:flex-end">${ic('printer', 'ic-sm')}Cetak / PDF</button></div>
+      </details>` : ''}
+      </div>`;
     const $ = (s) => main.querySelector(s);
     const mulai = $('#fi-mulai'), selesai = $('#fi-selesai');
     function sync() {
@@ -461,7 +482,28 @@
       $('#fi-total').hidden = jamMode;
       $('#fi-total span').textContent = `Total: ${n} hari kerja · hari libur & akhir pekan tidak dihitung` + (j === 'Cuti' ? ` · sisa cuti ${A.boot.izin.sisaCuti.sisa} hari` : '');
       $('#fi-hint-bukti').textContent = j === 'Sakit' && n > 1 ? 'Wajib untuk sakit lebih dari 1 hari (boleh disusul maks. 2 hari)' : '';
+      st.hari = n; pratinjau();
       return n;
+    }
+    // Live preview surat dari template Admin (dirender di browser, tanpa server)
+    let atur = null;
+    const izinDraf = () => {
+      const jam = st.jenis === 'Izin Jam';
+      const z = { jenis: st.jenis, mulai: mulai.value, selesai: jam ? mulai.value : selesai.value, hari: jam ? 0 : st.hari,
+        jamMulai: $('#fi-jm').value, jamSelesai: $('#fi-js').value, alasan: $('#fi-alasan').value.trim(), status: 'Menunggu', diajukan: A.today() };
+      return Object.assign(z, dataSaya(z));
+    };
+    const tplDraf = () => A.surat.pilihan(st.jenis)[0];
+    const pratinjau = A.debounce(() => {
+      const box = $('#fi-surat'); if (!box) return;
+      const t = tplDraf(); const kertas = box.querySelector('.kertas');
+      kertas.innerHTML = t ? A.surat.render(t.isi, A.surat.data(izinDraf())) : '<p class="muted">Belum ada template untuk jenis ini.</p>';
+      if (!atur) atur = A.surat.pasangSkala(box.querySelector('.kertas-bingkai')); else atur();
+    }, 120);
+    if (adaTpl) {
+      ['input', 'change'].forEach((ev) => $('#f-izin').addEventListener(ev, pratinjau));
+      $('#fi-surat').addEventListener('toggle', () => { atur = null; pratinjau(); });
+      $('#fi-cetak').addEventListener('click', () => { const t = tplDraf(); if (t) A.surat.cetak(A.surat.render(t.isi, A.surat.data(izinDraf())), 'Surat ' + st.jenis); });
     }
     main.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-j]'); if (b) { st.jenis = b.dataset.j; sync(); } });
     mulai.addEventListener('change', sync); selesai.addEventListener('change', sync);

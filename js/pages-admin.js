@@ -236,12 +236,14 @@
         ${z.catatan ? `<dt>Catatan</dt><dd>${esc(z.catatan)}</dd>` : ''}
         ${z.diprosesOleh && z.status !== 'Menunggu' ? `<dt>Diproses</dt><dd>${esc(z.diprosesOleh)} · ${esc(z.diprosesPada || '')}</dd>` : ''}
       </dl>
-      <p class="t-cap">${ic('info', 'ic-xs')} Riwayat izin disetujui bulan ini: ${n} kali</p>
+      <div class="row-between"><p class="t-cap">${ic('info', 'ic-xs')} Riwayat izin disetujui bulan ini: ${n} kali</p>
+        <button class="btn btn-secondary btn-sm" id="ap-surat">${ic('file-text', 'ic-sm')}Lihat surat</button></div>
       ${z.lampiran ? `<div class="preview">${did ? `<img src="https://drive.google.com/thumbnail?id=${esc(did)}&sz=w1000" alt="Lampiran pengajuan" loading="lazy" onerror="this.remove()">` : ''}
         <a class="btn btn-ghost btn-sm" href="${esc(z.lampiran)}" target="_blank" rel="noopener">${ic('external-link', 'ic-sm')}Buka lampiran di tab baru</a></div>` : ''}
       ${z.status === 'Menunggu' ? `<label class="field"><span>Catatan untuk karyawan (opsional)</span><textarea id="ap-cat" rows="2" maxlength="300"></textarea></label>
         <div class="row" style="gap:12px"><button class="btn btn-outline-danger grow" id="ap-tolak">${ic('x')}TOLAK</button><button class="btn btn-success grow" id="ap-setuju">${ic('check')}SETUJUI</button></div>` : ''}
     </article>`;
+    el.querySelector('#ap-surat').addEventListener('click', () => A.surat.buka(z));
     if (z.status !== 'Menunggu') return;
     el.querySelector('#ap-setuju').addEventListener('click', () => putuskan(z, 'Disetujui', el.querySelector('#ap-cat').value, sheet));
     el.querySelector('#ap-tolak').addEventListener('click', async () => {
@@ -723,7 +725,10 @@
       <article class="card card-pad-lg stack-lg"><h3 class="t-h3">Perusahaan</h3>
         <label class="field"><span>Nama Perusahaan</span><input id="p-nama" value="${esc(p.NamaPerusahaan)}"></label>
         <label class="field"><span>Alamat (untuk kop PDF)</span><input id="p-alamat" value="${esc(p.AlamatPerusahaan)}"></label>
-        <label class="field"><span>URL Logo (opsional)</span><input id="p-logo" value="${esc(p.LogoURL)}" placeholder="https://…/logo.png"></label></article>
+        <label class="field"><span>URL Logo (opsional)</span><input id="p-logo" value="${esc(p.LogoURL)}" placeholder="https://…/logo.png"></label>
+        <label class="field"><span>Kota (untuk tanggal surat)</span><input id="p-kota" value="${esc(p.KotaPerusahaan || '')}" placeholder="mis. Jakarta"></label>
+        <label class="field"><span>Format nomor surat izin</span><input id="p-nomor" value="${esc(p.FormatNomorSurat || '')}" placeholder="{URUT}/SI/{BULAN_ROMAWI}/{TAHUN}">
+          <small>Kode: {URUT} {BULAN_ROMAWI} {BULAN} {TAHUN}. Nomor terbit otomatis saat izin disetujui.</small></label></article>
       <article class="card card-pad-lg stack-lg"><h3 class="t-h3">Notifikasi Email</h3>
         <div class="alert alert-info">${ic('mail')}<span>Sisa kuota email hari ini: <b class="tnum">${m.kuotaEmail >= 0 ? m.kuotaEmail : '—'}</b></span></div>
         <label class="field"><span>Email Pemilik</span><input id="p-email" type="email" value="${esc(p.EmailPemilik)}" placeholder="pisahkan koma untuk lebih dari satu"></label>
@@ -748,7 +753,7 @@
       if (!hari) return A.toast('Pilih minimal satu hari kerja.', 'warn');
       const b = $('#p-simpan'); A.busy(b, true, 'Menyimpan…');
       try {
-        const d = await A.call('pengaturanSimpan', { pengaturan: { NamaPerusahaan: $('#p-nama').value, AlamatPerusahaan: $('#p-alamat').value, LogoURL: $('#p-logo').value,
+        const d = await A.call('pengaturanSimpan', { pengaturan: { NamaPerusahaan: $('#p-nama').value, AlamatPerusahaan: $('#p-alamat').value, LogoURL: $('#p-logo').value, KotaPerusahaan: $('#p-kota').value, FormatNomorSurat: $('#p-nomor').value,
           EmailPemilik: $('#p-email').value, JamRingkasan: $('#p-jam').value, KirimRekapBulanan: $('#p-rekap').checked ? 'Ya' : 'Tidak',
           HariKerja: hari, JatahCutiDefault: $('#p-cuti').value, WajibSelfie: $('#p-selfie').checked ? 'Ya' : 'Tidak' } });
         ubahMaster((mm) => { mm.pengaturan = d.pengaturan; });
@@ -783,6 +788,186 @@
       A.store.ts = {}; masterSegar().catch(() => {});
     });
   }
+
+
+  // ---------------- Template Surat Izin ----------------
+  const tp = { id: null, mode: 'edit', contoh: 'Cuti', atur: null };
+  const STARTER = '<div style="text-align:center"><h2>{{PERUSAHAAN|kapital}}</h2><p>{{ALAMAT_PERUSAHAAN}}</p></div><hr>'
+    + '<p style="text-align:right">{{KOTA}}, {{TANGGAL_SURAT}}</p><p>Nomor: {{NOMOR}}<br>Perihal: Permohonan {{JENIS}}</p>'
+    + '<p>Yang bertanda tangan di bawah ini, {{NAMA}} ({{JABATAN}}), mengajukan {{JENIS|kecil}} pada {{RENTANG_TANGGAL}} dengan alasan {{ALASAN}}.</p>'
+    + '<p>Hormat saya,<br><br><br><b>{{NAMA}}</b></p>';
+  const BLOK = [['Jika Sakit', '{{?JENIS=Sakit}}', '{{/JENIS}}'], ['Jika Izin', '{{?JENIS=Izin}}', '{{/JENIS}}'], ['Jika Cuti', '{{?JENIS=Cuti}}', '{{/JENIS}}'],
+    ['Jika Izin Jam', '{{?JENIS=Izin Jam}}', '{{/JENIS}}'], ['Jika disetujui', '{{?STATUS=Disetujui}}', '{{/STATUS}}'], ['Jika ada catatan', '{{?CATATAN}}', '{{/CATATAN}}']];
+  const ALAT = [['bold', 'bold', 'Tebal'], ['italic', 'italic', 'Miring'], ['underline', 'underline', 'Garis bawah'], ['|'],
+    ['justifyLeft', 'align-left', 'Rata kiri'], ['justifyCenter', 'align-center', 'Rata tengah'], ['justifyRight', 'align-right', 'Rata kanan'], ['justifyFull', 'align-justify', 'Rata kiri-kanan'], ['|'],
+    ['insertUnorderedList', 'list', 'Daftar'], ['insertOrderedList', 'list-ordered', 'Daftar bernomor'], ['tabel', 'table', 'Sisipkan tabel 2 kolom'],
+    ['insertHorizontalRule', 'minus', 'Garis pemisah'], ['gambar', 'image', 'Sisipkan gambar (URL https)'], ['|'], ['undo', 'undo-2', 'Urungkan'], ['redo', 'redo-2', 'Ulangi'], ['kode', 'code', 'Lihat/ubah kode HTML']];
+
+  P.template = {
+    prefetch() { master().catch(() => {}); A.swr('izinTim', 'izinTim', {}, 60000).catch(() => {}); },
+    render(main) {
+      main.innerHTML = head('Template Surat Izin', 'Desain surat sendiri. Data pengajuan terisi otomatis lewat kode {{...}}.',
+        `<button class="btn btn-secondary btn-sm" id="tp-baru">${ic('plus', 'ic-sm')}Template baru</button>`) + '<div id="tp-body"></div>';
+      main.querySelectorAll('#tp-baru').forEach((b) => b.addEventListener('click', () => bukaTemplate(null, true)));
+      denganMaster(main.querySelector('#tp-body'), () => { if (!document.getElementById('tp-ed')) bukaTemplate(tp.id); else isiDaftar(); });
+      A.swr('izinTim', 'izinTim', {}, 60000).then(() => isiContoh()).catch(() => {});
+    },
+    leave() { tp.atur = null; }
+  };
+
+  const daftarTpl = () => (A.get('masterAdmin') || {}).template || [];
+  const drafKey = (id) => 'tplDraf:' + (id || 'baru');
+
+  function bukaTemplate(id, baru) {
+    const el = document.getElementById('tp-body'); if (!el) return;
+    const list = daftarTpl();
+    let t = baru ? null : list.find((x) => x.id === id) || list[0];
+    if (!t) t = { id: '', nama: '', jenis: 'Semua', isi: STARTER, aktif: true };
+    tp.id = t.id || null;
+    const draf = A.LS.get(drafKey(tp.id));
+    const pulih = draf && (draf.isi !== t.isi || draf.nama !== t.nama || draf.jenis !== t.jenis || draf.aktif !== t.aktif) ? draf : null;
+    const v = pulih ? Object.assign({}, t, pulih) : t;
+    el.innerHTML = `
+      <div class="card tp-top">
+        <div class="form-grid tp-meta">
+          <label class="field"><span>Template</span><select id="tp-pilih">${list.map((x) => `<option value="${esc(x.id)}" ${x.id === tp.id ? 'selected' : ''}>${esc(x.nama)}${x.aktif ? '' : ' (nonaktif)'}</option>`).join('')}
+            ${tp.id ? '' : '<option value="" selected>— Template baru —</option>'}</select></label>
+          <label class="field"><span>Nama template</span><input id="tp-nama" maxlength="80" value="${esc(v.nama)}" placeholder="mis. Surat Cuti Tahunan"></label>
+          <label class="field"><span>Dipakai untuk</span><select id="tp-jenis">${['Semua', 'Sakit', 'Izin', 'Cuti', 'Izin Jam'].map((j) => `<option ${j === v.jenis ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
+          <div class="field"><span class="field-label">Aktif</span><label class="switch"><input type="checkbox" id="tp-aktif" ${v.aktif ? 'checked' : ''} aria-label="Template aktif"><span></span></label></div>
+        </div>
+        ${pulih ? `<div class="alert alert-warn" id="tp-pulih">${ic('history')}<span class="grow">Perubahan yang belum disimpan dipulihkan.</span><button class="btn btn-ghost btn-sm" id="tp-buang">Buang</button></div>` : ''}
+        <div class="seg mob-only" role="group" aria-label="Tampilan"><button type="button" data-m="edit" aria-pressed="true">Edit</button><button type="button" data-m="lihat" aria-pressed="false">Preview</button></div>
+      </div>
+      <div class="tp-layout" data-mode="edit">
+        <section class="card tp-edit">
+          <div class="tp-toolbar" role="toolbar" aria-label="Format teks">
+            <select id="tp-blok" aria-label="Gaya paragraf"><option value="p">Paragraf</option><option value="h2">Judul besar</option><option value="h3">Judul kecil</option></select>
+            ${ALAT.map((a) => a[0] === '|' ? '<i class="sep"></i>' : `<button type="button" class="btn-icon" data-cmd="${a[0]}" title="${a[2]}" aria-label="${a[2]}">${ic(a[1], 'ic-sm')}</button>`).join('')}
+          </div>
+          <div class="kertas tp-editor" id="tp-ed" contenteditable="true" spellcheck="false" aria-label="Isi template surat">${A.surat.bersih(v.isi)}</div>
+          <textarea id="tp-html" class="tp-html" hidden spellcheck="false" aria-label="Kode HTML template"></textarea>
+          <details class="tp-ph" open><summary><b>Sisipkan data</b> <small class="muted">klik untuk menaruh di posisi kursor</small></summary>
+            ${A.surat.DAFTAR.map(([g, xs]) => `<div class="tp-grp"><small class="t-cap">${g}</small><div class="tp-chips">${xs.map(([k, ket]) => `<button type="button" class="chip" data-ph="${k}" title="${esc(ket)}">${k}</button>`).join('')}</div></div>`).join('')}
+            <div class="tp-grp"><small class="t-cap">Blok bersyarat (bungkus teks terpilih)</small><div class="tp-chips">${BLOK.map((b, i) => `<button type="button" class="chip" data-blok="${i}">${b[0]}</button>`).join('')}</div></div>
+            <p class="t-cap">Pengubah: <code>{{NAMA|kapital}}</code> <code>|kecil</code> <code>|judul</code> <code>|angka</code> (tanggal 16/12/2026) <code>{{KOTA|bawaan:Jakarta}}</code></p>
+          </details>
+        </section>
+        <section class="card tp-lihat">
+          <div class="row-between" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><b>Live preview</b>
+            <select class="select-sm" id="tp-contoh" aria-label="Data contoh"></select></div>
+          ${A.surat.bingkaiHtml('')}
+        </section>
+      </div>
+      <div class="tp-aksi">
+        ${tp.id ? `<button class="btn btn-ghost" id="tp-hapus" style="color:var(--danger)">${ic('trash-2', 'ic-sm')}Hapus</button>` : '<span></span>'}
+        <div class="row" style="gap:8px"><button class="btn btn-secondary" id="tp-cetak">${ic('printer', 'ic-sm')}Cetak uji</button>
+          <button class="btn btn-primary" id="tp-simpan">${ic('check', 'ic-sm')}Simpan template</button></div>
+      </div>`;
+    const $ = (s) => el.querySelector(s);
+    const ed = $('#tp-ed'), html = $('#tp-html');
+    let range = null;
+    const isi = () => (html.hidden ? ed.innerHTML : html.value);
+    const simpanDraf = A.debounce(() => A.LS.set(drafKey(tp.id), { nama: $('#tp-nama').value, jenis: $('#tp-jenis').value, aktif: $('#tp-aktif').checked, isi: isi() }), 400);
+    const ubah = () => { pratinjauTpl(); simpanDraf(); };
+    document.execCommand('styleWithCSS', false, true);
+    document.addEventListener('selectionchange', function simpanRange() {
+      if (!document.getElementById('tp-ed')) return document.removeEventListener('selectionchange', simpanRange);
+      const sel = getSelection(); if (sel.rangeCount && ed.contains(sel.anchorNode)) range = sel.getRangeAt(0).cloneRange();
+    });
+    const fokus = () => { ed.focus(); if (range) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); } };
+    const sisip = (teks) => {
+      if (!html.hidden) { const a = html.selectionStart, b = html.selectionEnd; html.setRangeText(teks, a, b, 'end'); html.focus(); return ubah(); }
+      fokus(); document.execCommand('insertText', false, teks); ubah();
+    };
+    ed.addEventListener('input', ubah); html.addEventListener('input', ubah);
+    ['#tp-nama', '#tp-jenis', '#tp-aktif'].forEach((s) => $(s).addEventListener('change', simpanDraf));
+    ed.addEventListener('paste', (e) => { // tempel sebagai HTML bersih (dari Word/Docs)
+      const h = e.clipboardData.getData('text/html'); if (!h) return;
+      e.preventDefault(); document.execCommand('insertHTML', false, A.surat.bersih(h.replace(/<!--[\s\S]*?-->/g, '').replace(/class="[^"]*"/g, '')));
+    });
+    $('#tp-blok').addEventListener('change', (e) => { fokus(); document.execCommand('formatBlock', false, e.target.value); ubah(); });
+    $('.tp-toolbar').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-cmd]'); if (!b) return;
+      const c = b.dataset.cmd;
+      if (c === 'kode') {
+        if (html.hidden) { html.value = ed.innerHTML.replace(/(<\/(p|h\d|div|table|tr|ul|ol|li)>)/g, '$1\n'); html.hidden = false; ed.hidden = true; html.focus(); }
+        else { ed.innerHTML = A.surat.bersih(html.value); html.hidden = true; ed.hidden = false; }
+        b.setAttribute('aria-pressed', !html.hidden); el.querySelectorAll('.tp-toolbar [data-cmd]:not([data-cmd=kode]), #tp-blok').forEach((x) => { x.disabled = !html.hidden; });
+        return ubah();
+      }
+      if (c === 'tabel') { fokus(); document.execCommand('insertHTML', false, '<table style="width:100%"><tbody><tr><td style="width:30%">Label</td><td>: isi</td></tr><tr><td>Label</td><td>: isi</td></tr></tbody></table><p><br></p>'); return ubah(); }
+      if (c === 'gambar') {
+        const url = await A.confirm({ title: 'Sisipkan gambar', message: 'Tempel alamat gambar (https://…), mis. logo atau tanda tangan yang diunggah di web.', ok: 'Sisipkan', icon: 'image',
+          input: { label: 'URL gambar', min: 10, error: 'Masukkan URL https yang valid.', placeholder: 'https://…/gambar.png' } });
+        if (url && /^https:\/\//i.test(url.trim())) { fokus(); document.execCommand('insertHTML', false, `<img src="${esc(url.trim())}" alt="" style="max-height:90px">`); ubah(); }
+        else if (url) A.toast('URL harus diawali https://', 'warn');
+        return;
+      }
+      fokus(); document.execCommand(c, false, null); ubah();
+    });
+    $('.tp-ph').addEventListener('click', (e) => {
+      const p = e.target.closest('[data-ph]'); if (p) return sisip('{{' + p.dataset.ph + '}}');
+      const bk = e.target.closest('[data-blok]'); if (!bk) return;
+      const [, buka, tutup] = BLOK[+bk.dataset.blok];
+      const terpilih = range && !range.collapsed ? range.toString() : 'teks di sini';
+      sisip(buka + terpilih + tutup);
+    });
+    el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-m]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+      $('.tp-layout').dataset.mode = b.dataset.m; if (tp.atur) tp.atur();
+    }));
+    $('#tp-pilih').addEventListener('change', (e) => bukaTemplate(e.target.value || null, !e.target.value));
+    if ($('#tp-buang')) $('#tp-buang').addEventListener('click', () => { A.LS.del(drafKey(tp.id)); bukaTemplate(tp.id, !tp.id); });
+    $('#tp-contoh').addEventListener('change', (e) => { tp.contoh = e.target.value; pratinjauTpl(); });
+    $('#tp-cetak').addEventListener('click', () => { const z = dataContoh(); A.surat.cetak(A.surat.render(isi(), A.surat.data(z)), 'Uji ' + ($('#tp-nama').value || 'template')); });
+    $('#tp-simpan').addEventListener('click', async () => {
+      const b = $('#tp-simpan'); A.busy(b, true, 'Menyimpan…');
+      try {
+        const d = await A.call('templateSimpan', { id: tp.id, nama: $('#tp-nama').value, jenis: $('#tp-jenis').value, aktif: $('#tp-aktif').checked, isi: A.surat.bersih(isi()) });
+        A.LS.del(drafKey(tp.id));
+        terapkanDaftar(d.template); tp.id = d.id; A.busy(b, false); A.toast('Template disimpan.', 'success'); bukaTemplate(d.id);
+      } catch (x) { A.busy(b, false); A.err(x); }
+    });
+    if ($('#tp-hapus')) $('#tp-hapus').addEventListener('click', async () => {
+      if (!(await A.confirm({ title: 'Hapus template?', message: `Template <b>${esc(v.nama)}</b> akan dihapus. Surat yang sudah dicetak tidak terpengaruh.`, ok: 'Hapus', danger: true }))) return;
+      try { const d = await A.call('templateHapus', { id: tp.id }); A.LS.del(drafKey(tp.id)); terapkanDaftar(d.template); tp.id = null; bukaTemplate(null); A.toast('Template dihapus.', 'success'); }
+      catch (x) { A.err(x); }
+    });
+    tp.atur = A.surat.pasangSkala(el.querySelector('.tp-lihat .kertas-bingkai'));
+    isiContoh(); pratinjauTpl();
+  }
+
+  function terapkanDaftar(list) {
+    ubahMaster((m) => { m.template = list; });
+    if (A.boot) { A.boot.templateSurat = list.filter((t) => t.aktif); A.put('boot', A.boot); }
+  }
+  function isiDaftar() {
+    const s = document.getElementById('tp-pilih'); if (!s) return;
+    const cur = s.value;
+    s.innerHTML = daftarTpl().map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.nama)}${x.aktif ? '' : ' (nonaktif)'}</option>`).join('') + (tp.id ? '' : '<option value="" selected>— Template baru —</option>');
+  }
+  function isiContoh() {
+    const s = document.getElementById('tp-contoh'); if (!s) return;
+    const d = A.get('izinTim');
+    const nyata = d ? d.menunggu.concat(d.diproses).slice(0, 15) : [];
+    s.innerHTML = `<optgroup label="Data contoh">${['Sakit', 'Izin', 'Cuti', 'Izin Jam'].map((j) => `<option value="${j}" ${tp.contoh === j ? 'selected' : ''}>Contoh ${j}</option>`).join('')}</optgroup>`
+      + (nyata.length ? `<optgroup label="Pengajuan nyata">${nyata.map((z) => `<option value="id:${esc(z.id)}" ${tp.contoh === 'id:' + z.id ? 'selected' : ''}>${esc(z.nama)} · ${esc(z.jenis)} · ${esc(A.tglPendek(z.mulai))}</option>`).join('')}</optgroup>` : '');
+  }
+  function dataContoh() {
+    if (tp.contoh.startsWith('id:')) {
+      const d = A.get('izinTim') || { menunggu: [], diproses: [] };
+      const z = d.menunggu.concat(d.diproses).find((x) => 'id:' + x.id === tp.contoh);
+      if (z) return z;
+    }
+    return A.surat.contoh(tp.contoh.startsWith('id:') ? 'Cuti' : tp.contoh);
+  }
+  const pratinjauTpl = A.debounce(() => {
+    const ed = document.getElementById('tp-ed'), html = document.getElementById('tp-html'); if (!ed) return;
+    const k = document.querySelector('.tp-lihat .kertas');
+    k.innerHTML = A.surat.render(html.hidden ? ed.innerHTML : html.value, A.surat.data(dataContoh()), { tandai: true });
+    if (tp.atur) tp.atur();
+  }, 120);
 
   // ---------------- Log Aktivitas ----------------
   const lg = { f: 'Semua', cari: '' };

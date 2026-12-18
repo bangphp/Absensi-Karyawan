@@ -23,6 +23,7 @@
     karyawan: { label: 'Karyawan', icon: 'users', peran: 'admin' },
     lokasi: { label: 'Lokasi & Shift', icon: 'map-pin', peran: 'admin' },
     libur: { label: 'Hari Libur', icon: 'calendar-off', peran: 'admin' },
+    template: { label: 'Template Surat', icon: 'file-pen-line', peran: 'admin' },
     pengaturan: { label: 'Pengaturan', icon: 'settings', peran: 'admin' },
     log: { label: 'Log Aktivitas', icon: 'history', peran: 'admin' }
   };
@@ -47,7 +48,7 @@
     const me = A.me;
     const p = A.boot && A.boot.pengaturan;
     const side = A.isPenyetuju()
-      ? [['Utama', ['dashboard', 'beranda', 'persetujuan', 'rekap']], ['Admin', ['karyawan', 'lokasi', 'libur', 'pengaturan', 'log']], ['Saya', ['riwayat', 'izin', 'profil']]]
+      ? [['Utama', ['dashboard', 'beranda', 'persetujuan', 'rekap']], ['Admin', ['karyawan', 'lokasi', 'libur', 'template', 'pengaturan', 'log']], ['Saya', ['riwayat', 'izin', 'profil']]]
       : [['', ['beranda', 'riwayat', 'izin', 'profil']]];
     document.getElementById('sidebar').innerHTML = `
       <div class="side-brand"><span class="logo-box">${ic('map-pin-check')}</span><span>Absensi Karyawan</span></div>
@@ -84,7 +85,7 @@
   };
 
   function menuLainnya() {
-    const items = ['riwayat', 'izin', 'profil', 'karyawan', 'lokasi', 'libur', 'pengaturan', 'log'].filter(boleh);
+    const items = ['riwayat', 'izin', 'profil', 'karyawan', 'lokasi', 'libur', 'template', 'pengaturan', 'log'].filter(boleh);
     const s = A.sheet({
       title: 'Menu lainnya',
       body: `<div class="list">${items.map((r) => `<a class="list-item clickable" href="#/${r}" data-close>${ic(iconOf(r))}<span class="meta"><b>${labelOf(r)}</b></span>${ic('chevron-right', 'ic-sm muted')}</a>`).join('')}</div>`
@@ -105,7 +106,7 @@
   function markActive(route) {
     document.querySelectorAll('[data-route]').forEach((a) => {
       const r = a.dataset.route;
-      const on = r === route || (r === 'lainnya' && ['riwayat', 'izin', 'profil', 'karyawan', 'lokasi', 'libur', 'pengaturan', 'log'].includes(route) && A.isPenyetuju());
+      const on = r === route || (r === 'lainnya' && ['riwayat', 'izin', 'profil', 'karyawan', 'lokasi', 'libur', 'template', 'pengaturan', 'log'].includes(route) && A.isPenyetuju());
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }

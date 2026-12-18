@@ -1,10 +1,10 @@
 /* Service worker: cache aset statis agar aplikasi terbuka instan.
    Permintaan ke Google Apps Script (lintas domain) TIDAK disentuh.
    Naikkan VERSI setiap kali deploy perubahan frontend. */
-const VERSI = 'absensi-v1.0.0';
+const VERSI = 'absensi-v1.1.0';
 const ASET = [
-  './', 'index.html', 'css/style.css?v=1.0.0', 'js/config.js?v=1.0.0', 'js/core.js?v=1.0.0',
-  'js/pages-karyawan.js?v=1.0.0', 'js/pages-admin.js?v=1.0.0', 'js/app.js?v=1.0.0',
+  './', 'index.html', 'css/style.css?v=1.1.0', 'js/config.js?v=1.1.0', 'js/core.js?v=1.1.0',
+  'js/surat.js?v=1.1.0', 'js/pages-karyawan.js?v=1.1.0', 'js/pages-admin.js?v=1.1.0', 'js/app.js?v=1.1.0',
   'js/vendor/chart.umd.min.js', 'manifest.webmanifest', 'img/icon-192.png'
 ];
 
